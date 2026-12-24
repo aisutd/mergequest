@@ -4,6 +4,7 @@ No test here touches the network. Each one gives the client a fake "opener"
 that returns a prepared response or raises a prepared error.
 """
 
+import datetime
 import io
 import json
 import unittest
@@ -67,10 +68,11 @@ def repos(count, start=0):
 
 
 class BuildSearchQueryTests(unittest.TestCase):
-    def test_joins_keywords_and_adds_qualifiers(self):
+    def test_default_query_has_keywords_and_beginner_filters(self):
         self.assertEqual(
             build_search_query(["python", "cli"]),
-            "python cli in:name,description,topics archived:false",
+            "python cli in:name,description,topics archived:false "
+            "good-first-issues:>0 stars:>50",
         )
 
     def test_quotes_multi_word_keywords(self):
@@ -86,6 +88,23 @@ class BuildSearchQueryTests(unittest.TestCase):
     def test_rejects_more_than_three_keywords(self):
         with self.assertRaises(ValueError):
             build_search_query(["a", "b", "c", "d"])
+
+    def test_adds_language_filter(self):
+        self.assertTrue(build_search_query(["cli"], language="Python").endswith("language:Python"))
+
+    def test_quotes_multi_word_language(self):
+        self.assertIn('language:"Jupyter Notebook"', build_search_query(["ml"], language="Jupyter Notebook"))
+
+    def test_adds_pushed_after_filter(self):
+        self.assertIn("pushed:>2026-01-01", build_search_query(["cli"], pushed_after="2026-01-01"))
+
+    def test_match_any_joins_keywords_with_or(self):
+        query = build_search_query(["python", "machine learning", "cli"], match_all=False)
+        self.assertTrue(query.startswith('python OR "machine learning" OR cli in:'))
+
+    def test_filters_can_be_turned_off(self):
+        query = build_search_query(["cli"], min_stars=0, beginner_friendly=False)
+        self.assertEqual(query, "cli in:name,description,topics archived:false")
 
 
 class SearchRepositoriesTests(unittest.TestCase):
@@ -114,6 +133,18 @@ class SearchRepositoriesTests(unittest.TestCase):
         )
         self.assertEqual(len(result), 105)
         self.assertEqual(len(opener.requests), 2)
+
+    def test_only_asks_for_recently_active_repositories(self):
+        opener = FakeOpener({"items": []})
+        GitHubClient(token="", opener=opener).search_repositories(
+            ["python"], today=datetime.date(2026, 12, 23)
+        )
+        self.assertIn("pushed:>2025-12-23", opener.params(0)["q"])
+
+    def test_passes_language_to_query(self):
+        opener = FakeOpener({"items": []})
+        GitHubClient(token="", opener=opener).search_repositories(["cli"], language="rust")
+        self.assertIn("language:rust", opener.params(0)["q"])
 
     def test_sends_token_when_present(self):
         opener = FakeOpener({"items": []})
