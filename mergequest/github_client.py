@@ -7,6 +7,7 @@ error codes) live in one place.
 It uses urllib from Python's standard library, so there is nothing to install.
 """
 
+import datetime
 import json
 import urllib.error
 import urllib.parse
@@ -18,6 +19,8 @@ API_URL = "https://api.github.com"
 MAX_KEYWORDS = 3
 MAX_PER_PAGE = 100  # GitHub never returns more than 100 results per page.
 TIMEOUT_SECONDS = 10
+DEFAULT_MIN_STARS = 50
+DEFAULT_ACTIVE_WITHIN_DAYS = 365
 
 
 class GitHubError(Exception):
@@ -40,15 +43,34 @@ class GitHubConnectionError(GitHubError):
     """GitHub could not be reached (no internet, timeout, DNS failure)."""
 
 
-def build_search_query(keywords):
-    """Turn the user's keywords into a GitHub search query string.
+def build_search_query(
+    keywords,
+    language=None,
+    min_stars=DEFAULT_MIN_STARS,
+    pushed_after=None,
+    beginner_friendly=True,
+    match_all=True,
+):
+    """Turn the user's keywords and filters into a GitHub search query string.
 
-    ["python", "machine learning"] becomes
-    'python "machine learning" in:name,description,topics archived:false'
+    build_search_query(["python", "machine learning"], language="python",
+                       pushed_after="2026-01-01") becomes:
 
-    - Multi-word keywords are wrapped in quotes so GitHub treats them as a phrase.
-    - "in:name,description,topics" says where to look for the keywords.
-    - "archived:false" skips read-only repositories nobody can contribute to.
+        python "machine learning" in:name,description,topics archived:false
+        good-first-issues:>0 stars:>50 pushed:>2026-01-01 language:python
+
+    The words with a colon are GitHub "qualifiers": filters that GitHub
+    applies for us before sending results back.
+
+    - in:name,description,topics  where to look for the keywords
+    - archived:false              skip read-only repositories
+    - good-first-issues:>0        has at least one issue labelled for beginners
+    - stars:>50                   has some users, so it is likely a real project
+    - pushed:>DATE                somebody changed the code after DATE
+    - language:python             main programming language
+
+    With match_all=True a repository must contain every keyword. With
+    match_all=False the keywords are joined with OR, so one is enough.
     """
     cleaned = [k.strip() for k in keywords if k and k.strip()]
     if not cleaned:
@@ -59,8 +81,22 @@ def build_search_query(keywords):
     terms = []
     for keyword in cleaned:
         keyword = keyword.replace('"', "")
+        # Multi-word keywords are quoted so GitHub treats them as one phrase.
         terms.append(f'"{keyword}"' if " " in keyword else keyword)
-    return " ".join(terms) + " in:name,description,topics archived:false"
+
+    parts = [(" " if match_all else " OR ").join(terms)]
+    parts.append("in:name,description,topics")
+    parts.append("archived:false")
+    if beginner_friendly:
+        parts.append("good-first-issues:>0")
+    if min_stars:
+        parts.append(f"stars:>{int(min_stars)}")
+    if pushed_after:
+        parts.append(f"pushed:>{pushed_after}")
+    if language and language.strip():
+        name = language.strip().replace('"', "")
+        parts.append(f'language:"{name}"' if " " in name else f"language:{name}")
+    return " ".join(parts)
 
 
 class GitHubClient:
@@ -75,16 +111,46 @@ class GitHubClient:
         self.token = token if token is not None else get_github_token()
         self._open = opener or urllib.request.urlopen
 
-    def search_repositories(self, keywords, max_results=30):
+    def search_repositories(
+        self,
+        keywords,
+        language=None,
+        max_results=30,
+        min_stars=DEFAULT_MIN_STARS,
+        active_within_days=DEFAULT_ACTIVE_WITHIN_DAYS,
+        beginner_friendly=True,
+        match_all=True,
+        today=None,
+    ):
         """Return up to `max_results` repositories matching the keywords.
 
+        By default only beginner-friendly, active repositories are returned:
+        at least one "good first issue", more than 50 stars, and code changes
+        within the last year. Pass different values to loosen the filters.
+
+        match_all=True requires every keyword; False accepts any one of them.
+
         Each repository is a dict exactly as GitHub sends it (name, stars,
-        language, and so on). Results come back most-starred first.
+        language, and so on), in GitHub's "best match" order.
 
         GitHub sends results one "page" at a time, so this keeps asking for
         the next page until it has enough or GitHub runs out.
+
+        `today` exists so tests can use a fixed date.
         """
-        query = build_search_query(keywords)
+        pushed_after = None
+        if active_within_days:
+            today = today or datetime.date.today()
+            pushed_after = (today - datetime.timedelta(days=active_within_days)).isoformat()
+
+        query = build_search_query(
+            keywords,
+            language=language,
+            min_stars=min_stars,
+            pushed_after=pushed_after,
+            beginner_friendly=beginner_friendly,
+            match_all=match_all,
+        )
         per_page = min(max_results, MAX_PER_PAGE)
         repositories = []
         page = 1
@@ -92,13 +158,7 @@ class GitHubClient:
         while len(repositories) < max_results:
             data = self._get(
                 "/search/repositories",
-                {
-                    "q": query,
-                    "sort": "stars",
-                    "order": "desc",
-                    "per_page": per_page,
-                    "page": page,
-                },
+                {"q": query, "per_page": per_page, "page": page},
             )
             items = data.get("items") if isinstance(data, dict) else None
             if not isinstance(items, list):
