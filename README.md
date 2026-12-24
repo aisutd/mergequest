@@ -14,7 +14,7 @@ Early development. This table is kept in step with the code, not the plan.
 | Capability | Status |
 |---|---|
 | Project skeleton, configuration, test runner | Implemented |
-| GitHub repository search | Not started |
+| GitHub repository search (code only, no user-facing command yet) | Implemented |
 | Repository filtering and scoring | Not started |
 | Beginner-friendly issue retrieval | Not started |
 | Web interface | Not started |
@@ -35,10 +35,22 @@ git checkout David
 Optionally add a GitHub token, which raises GitHub's rate limits:
 
 ```bash
-cp .env.example .env    # then edit .env and paste your token
+export GITHUB_TOKEN=your_token_here        # macOS / Linux
 ```
 
-Never commit `.env`. It is listed in `.gitignore`.
+MergeQuest does not read a `.env` file yet; that is planned. If you create
+one from `.env.example`, never commit it. It is listed in `.gitignore`.
+
+## Trying the GitHub search
+
+From the project folder, start Python (`python3`) and run:
+
+```python
+from mergequest.github_client import GitHubClient
+
+for repo in GitHubClient().search_repositories(["python", "cli"], max_results=5):
+    print(repo["full_name"], repo["stargazers_count"])
+```
 
 ## Running the tests
 
@@ -51,6 +63,7 @@ python -m unittest discover -v
 ```
 mergequest/        Application package
   config.py        Reads settings (the GitHub token) from the environment
+  github_client.py Searches GitHub and handles paging and errors
 tests/             Unit tests, one file per module
 ARCHITECTURE.md    How the system is designed and what is built so far
 ```

@@ -21,6 +21,20 @@ User keywords
 | Module | Responsibility |
 |---|---|
 | `mergequest/config.py` | Reads the optional `GITHUB_TOKEN` from the environment. Returns `None` when it is missing, because anonymous GitHub access is allowed. |
+| `mergequest/github_client.py` | The only module that contacts GitHub. Builds the search query, sends the request with `urllib`, follows pages of results, and converts failures into `GitHubError` types. Returns repositories as raw dictionaries, most-starred first. |
+
+### What happens when GitHub fails
+
+Every failure becomes a `GitHubError`, so callers catch one family of errors:
+
+| Situation | Error raised |
+|---|---|
+| Too many requests (HTTP 429, or 403 with no requests remaining) | `RateLimitError`, with the time the limit resets |
+| Token rejected (HTTP 401) | `AuthenticationError` |
+| No internet, timeout | `GitHubConnectionError` |
+| GitHub server problem, invalid search, unreadable response | `GitHubError` |
+
+An empty search is not an error; it returns an empty list.
 
 Tests live in `tests/` and run with `python -m unittest discover -v`.
 
@@ -30,7 +44,6 @@ Each stage will be its own module, so it can be tested and replaced alone.
 
 | Planned module | Responsibility |
 |---|---|
-| `github_client.py` | All communication with the GitHub REST API: search, pagination, rate limits, errors |
 | `processing.py` | Turn raw API responses into simple repository records; filter out archived, stale, or forked repositories |
 | `scoring.py` | Rule-based score with a per-factor breakdown, so every ranking can be explained |
 | `issues.py` | Fetch issues labelled `good first issue` or `help wanted` for top candidates |
