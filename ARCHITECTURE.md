@@ -18,10 +18,33 @@ User keywords
 
 ## Implemented
 
+What happens when a user runs `python -m mergequest python cli`:
+
+```
+cli.py            reads the keywords and options
+   -> recommend.py       decides how to search (all keywords, then any keyword)
+   -> github_client.py   sends the search to GitHub, returns repositories
+cli.py            prints the list, or a clear message if something failed
+```
+
 | Module | Responsibility |
 |---|---|
-| `mergequest/config.py` | Reads the optional `GITHUB_TOKEN` from the environment. Returns `None` when it is missing, because anonymous GitHub access is allowed. |
-| `mergequest/github_client.py` | The only module that contacts GitHub. Builds the search query, sends the request with `urllib`, follows pages of results, and converts failures into `GitHubError` types. Returns repositories as raw dictionaries, most-starred first. |
+| `mergequest/cli.py` | The command-line interface. Parses the keywords, `--language` and `--count`, prints results. Contains no search logic. |
+| `mergequest/recommend.py` | Chooses repositories. Searches for all keywords first; if that returns fewer than requested, fills the rest from an any-keyword search, skipping duplicates. Scoring will be added here. |
+| `mergequest/github_client.py` | The only module that contacts GitHub. Builds the search query with filters, sends it with `urllib`, follows pages of results, and converts failures into `GitHubError` types. |
+| `mergequest/config.py` | Reads the optional `GITHUB_TOKEN` from the environment, and loads a `.env` file if one exists. |
+
+### Search filters
+
+GitHub applies these filters itself, as part of the search query:
+
+| Filter | Query text | Why |
+|---|---|---|
+| Beginner issues exist | `good-first-issues:>0` | The core promise of MergeQuest |
+| Some popularity | `stars:>50` | Screens out abandoned experiments |
+| Recently active | `pushed:>` one year ago | Someone is there to review a contribution |
+| Not archived | `archived:false` | Archived repositories accept no changes |
+| Language (optional) | `language:python` | The user's choice |
 
 ### What happens when GitHub fails
 
@@ -36,7 +59,8 @@ Every failure becomes a `GitHubError`, so callers catch one family of errors:
 
 An empty search is not an error; it returns an empty list.
 
-Tests live in `tests/` and run with `python -m unittest discover -v`.
+Tests live in `tests/` and run with `python -m unittest discover -v`. They use
+fake GitHub responses, so they need no internet.
 
 ## Planned
 
@@ -44,11 +68,11 @@ Each stage will be its own module, so it can be tested and replaced alone.
 
 | Planned module | Responsibility |
 |---|---|
-| `processing.py` | Turn raw API responses into simple repository records; filter out archived, stale, or forked repositories |
-| `scoring.py` | Rule-based score with a per-factor breakdown, so every ranking can be explained |
+| Scoring (in `recommend.py` or `scoring.py`) | Rule-based score with a per-factor breakdown, so every ranking can be explained |
 | `issues.py` | Fetch issues labelled `good first issue` or `help wanted` for top candidates |
-| `pipeline.py` | Connect the stages: keywords in, ranked results out |
-| Web interface | A form for keywords and a results page |
+| API server | `POST /recommend`, as in the project blueprint |
+| Web page, then browser extension | A box for interests and a results list |
+| Semantic matching | Sentence embeddings (`all-MiniLM-L6-v2`) to re-rank by meaning; hybrid with the filters above |
 
 ## Design decisions
 
@@ -56,9 +80,8 @@ Each stage will be its own module, so it can be tested and replaced alone.
   real problem, and each one is recorded here with its reason.
 - **Secrets come from the environment.** `.env` is ignored by Git;
   `.env.example` documents which variables exist.
-- **Rule-based ranking before machine learning.** Semantic search with
-  sentence embeddings is a possible later improvement, to be added only if
-  keyword relevance proves too weak in testing.
+- **Keyword search first, semantic matching second.** This follows the
+  project blueprint: a working keyword version comes before embeddings.
 - **No database for the MVP.** Results are fetched live from GitHub.
 
 ## Dependencies

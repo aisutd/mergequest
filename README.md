@@ -4,8 +4,8 @@ MergeQuest helps students and beginner developers find open-source GitHub
 repositories where they can realistically make a first contribution.
 
 A user enters up to three keywords (for example `python`, `machine learning`,
-`cli`). MergeQuest searches GitHub, evaluates the repositories it finds, and
-returns a ranked list with beginner-friendly issues to start on.
+`cli`). MergeQuest searches GitHub for active repositories that have issues
+labelled for beginners, and lists the best matches.
 
 ## Status
 
@@ -13,11 +13,12 @@ Early development. This table is kept in step with the code, not the plan.
 
 | Capability | Status |
 |---|---|
-| Project skeleton, configuration, test runner | Implemented |
-| GitHub repository search (code only, no user-facing command yet) | Implemented |
-| Repository filtering and scoring | Not started |
-| Beginner-friendly issue retrieval | Not started |
-| Web interface | Not started |
+| GitHub repository search with beginner-friendly filters | Implemented |
+| Command-line tool that prints recommendations | Implemented |
+| Scoring and ranking with reasons shown | Not started |
+| Listing specific beginner-friendly issues | Not started |
+| Web page and browser extension | Not started |
+| Semantic (meaning-based) matching | Not started |
 
 ## Requirements
 
@@ -32,25 +33,40 @@ cd mergequest
 git checkout David
 ```
 
-Optionally add a GitHub token, which raises GitHub's rate limits:
+## Usage
+
+Run these from the project folder:
 
 ```bash
-export GITHUB_TOKEN=your_token_here        # macOS / Linux
+python -m mergequest python "machine learning" cli
+python -m mergequest "game engine" --language rust --count 3
 ```
 
-MergeQuest does not read a `.env` file yet; that is planned. If you create
-one from `.env.example`, never commit it. It is listed in `.gitignore`.
+- Give 1 to 3 keywords. Put quotes around a keyword that has spaces.
+- `--language` keeps only repositories in that programming language.
+- `--count` sets how many to show (default 5).
 
-## Trying the GitHub search
+On some computers the command is `python3` instead of `python`.
 
-From the project folder, start Python (`python3`) and run:
+### What counts as "beginner-friendly"
 
-```python
-from mergequest.github_client import GitHubClient
+A repository is only shown if it:
 
-for repo in GitHubClient().search_repositories(["python", "cli"], max_results=5):
-    print(repo["full_name"], repo["stargazers_count"])
-```
+- has at least one open issue labelled `good first issue`,
+- has more than 50 stars,
+- had a code change in the last year, and
+- is not archived.
+
+MergeQuest first looks for repositories matching all your keywords. If
+there are not enough, it fills the list with repositories matching any one
+of them, so later entries can be less relevant. Ranking is planned.
+
+### Optional: GitHub token
+
+MergeQuest works without a token, but GitHub then allows only about 10
+searches per minute. To raise the limit, copy `.env.example` to `.env` and
+paste a token after `GITHUB_TOKEN=`. Never commit `.env`; it is listed in
+`.gitignore`.
 
 ## Running the tests
 
@@ -61,11 +77,14 @@ python -m unittest discover -v
 ## Project layout
 
 ```
-mergequest/        Application package
-  config.py        Reads settings (the GitHub token) from the environment
-  github_client.py Searches GitHub and handles paging and errors
-tests/             Unit tests, one file per module
-ARCHITECTURE.md    How the system is designed and what is built so far
+mergequest/          Application package
+  __main__.py        Lets `python -m mergequest` work
+  cli.py             Reads the command you typed and prints the results
+  recommend.py       Chooses which repositories to recommend
+  github_client.py   The only code that talks to GitHub
+  config.py          Reads the GitHub token from the environment or .env
+tests/               Unit tests, one file per module
+ARCHITECTURE.md      How the system is designed and what is built so far
 ```
 
 `docker-compose.yml` is a placeholder from the initial project setup and is
